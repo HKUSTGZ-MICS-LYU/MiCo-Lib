@@ -139,6 +139,34 @@ void MiCo_rmsnorm2d_f32(Tensor2D_F32 *y, const Tensor2D_F32 *x,
     return;
 }
 
+// Zero-centred RMSNorm used by Needle 3:
+//     y = (1 + scale) * x / sqrt(mean(x^2) + eps)
+// This is NOT MiCo_rmsnorm2d_f32, which multiplies by `scale` directly.  A NULL
+// scale means "scale is zero", i.e. the plain normalised value.
+void MiCo_zcrmsnorm2d_f32(Tensor2D_F32 *y, const Tensor2D_F32 *x,
+    const Tensor1D_F32 *scale, const float eps){
+    const size_t batch_size = x->shape[0];
+    const size_t dim_size = x->shape[1];
+    MiCo_assert(dim_size > 0 && y->shape[0] == batch_size && y->shape[1] == dim_size,
+                "[ZCRMSNorm] input/output shape mismatch");
+    MiCo_assert(!scale || scale->shape[0] == dim_size, "[ZCRMSNorm] scale shape mismatch");
+
+    for (size_t i = 0; i < batch_size; i++){
+        const size_t base = i * dim_size;
+        float ms = 0.0f;
+        for (size_t j = 0; j < dim_size; j++){
+            ms += x->data[base + j] * x->data[base + j];
+        }
+        ms /= (float)dim_size;
+        const float inv = 1.0f / sqrtf(ms + eps);
+        for (size_t j = 0; j < dim_size; j++){
+            const float g = (scale != NULL) ? (1.0f + scale->data[j]) : 1.0f;
+            y->data[base + j] = g * x->data[base + j] * inv;
+        }
+    }
+    return;
+}
+
 void MiCo_layernorm2d_f32(Tensor2D_F32 *y, const Tensor2D_F32 *x,
     const Tensor1D_F32 *weight, const Tensor1D_F32 *bias,
     const size_t normalized_dim, const float eps){

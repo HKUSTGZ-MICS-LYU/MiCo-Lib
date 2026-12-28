@@ -144,6 +144,10 @@ void MiCo_simple_rmsnorm3d_f32(Tensor3D_F32 *y, const Tensor3D_F32 *x);
 void MiCo_simple_rmsnorm4d_f32(Tensor4D_F32 *y, const Tensor4D_F32 *x);
 void MiCo_rmsnorm2d_f32(Tensor2D_F32 *y, const Tensor2D_F32 *x, 
     const Tensor1D_F32 *weight, const float eps);
+// Needle 3 zero-centred RMSNorm: y = (1 + scale) * x / sqrt(mean(x^2) + eps).
+// A NULL `scale` means scale is zero.  Distinct from MiCo_rmsnorm2d_f32.
+void MiCo_zcrmsnorm2d_f32(Tensor2D_F32 *y, const Tensor2D_F32 *x,
+    const Tensor1D_F32 *scale, const float eps);
 void MiCo_layernorm2d_f32(Tensor2D_F32 *y, const Tensor2D_F32 *x,
     const Tensor1D_F32 *weight, const Tensor1D_F32 *bias,
     const size_t normalized_dim, const float eps);
