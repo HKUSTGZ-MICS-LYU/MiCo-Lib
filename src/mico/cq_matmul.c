@@ -1,4 +1,5 @@
 #include "mico_cq.h"
+#include <string.h>
 
 /*
  * Cactus Quants matmul kernels (see mico_cq.h for the encoding).
