@@ -100,6 +100,17 @@ __asm__(".globl __mico_cfu_vlen\n.equ __mico_cfu_vlen, " VPU_STR(VLEN));
 })
 
 
+#include "q8_schedule.h"
+
+void MiCo_Q8_MatVecStrided(int32_t *out, const int8_t *q, const int8_t *keys,
+                          size_t rows, size_t dim, size_t stride_bytes) {
+    if (rows == 0) return;
+    cfu_enable();
+    fence_i();
+    vpu_config(8, 8);
+    q8_rows(out, q, keys, rows, dim, stride_bytes);
+}
+
 void MiCo_Q8_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){
     
     const size_t batch_size = x->shape[0];
@@ -110,6 +121,12 @@ void MiCo_Q8_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){
     fence_i();
     vpu_config(8, 8);
 
+#if VPU_SCHEDULE != 0
+    for (size_t i = 0; i < batch_size; ++i) {
+        q8_rows(O + i * out_features, x->data + i * in_features,
+                w->data, out_features, in_features, in_features);
+    }
+#else
     // VPU_ELEMS_Q8 = VLEN/8 (number of 8-bit elements per vector op)
     const size_t elems_per_iter = VPU_ELEMS_Q8;
     const size_t num_iters = in_features / elems_per_iter;
@@ -139,6 +156,7 @@ void MiCo_Q8_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){
             O[i * out_features + j] = sum;
         }
     }
+#endif
 }
 
 void MiCo_Q4_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){

@@ -1,5 +1,14 @@
 #include "mico_qnn.h"
 
+__attribute__((weak)) void MiCo_Q8_MatVecStrided(int32_t *out, const int8_t *q,
+        const int8_t *keys, size_t rows, size_t dim, size_t stride_bytes) {
+    for (size_t j = 0; j < rows; ++j) {
+        int32_t sum = 0;
+        for (size_t k = 0; k < dim; ++k) sum += q[k] * keys[j * stride_bytes + k];
+        out[j] = sum;
+    }
+}
+
 
 // Baseline Implementation of MatMuls
 // This is the most intensive kernel that you may want to optimize

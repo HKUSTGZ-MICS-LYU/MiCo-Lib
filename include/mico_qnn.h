@@ -14,6 +14,11 @@
  * Other targets and MiCo_Q8_MatMul_Ref continue to consume ordinary INT8 W.
  */
 void MiCo_Q8_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w);
+// Signed unpacked INT8, one query, rows of dim bytes at keys + row*stride_bytes.
+// Write rows INT32 dots, without scales or bias. Output must not alias inputs.
+// No padding or alignment required; nonempty keys must have stride_bytes >= dim.
+void MiCo_Q8_MatVecStrided(int32_t *out, const int8_t *q, const int8_t *keys,
+                          size_t rows, size_t dim, size_t stride_bytes);
 void MiCo_Q4_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w);
 void MiCo_Q2_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w);
 void MiCo_Q1_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w);

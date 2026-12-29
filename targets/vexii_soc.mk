@@ -49,6 +49,8 @@ endif
 
 # For MiCo CFU VPU
 VLEN ?= 128
+# 0: original MatMul, 1: query reuse, 2: reuse + alternate v1/v2 (4-register RTL).
+VPU_SCHEDULE ?= 0
 
 # For MiCo BNRV
 USE_SIMD ?= 32
@@ -149,9 +151,16 @@ endif
 
 ifneq ($(filter cfu, $(OPT)),)
 	ifneq ($(filter legacy, $(OPT)),)
+		ifneq ($(VPU_SCHEDULE),0)
+			$(error VPU_SCHEDULE requires the non-legacy VPU)
+		endif
 		RISCV_SOURCE += $(wildcard $(VEXII_PATH)/cfu/v$(VLEN)/*.S)
 		RISCV_SOURCE += $(wildcard $(VEXII_PATH)/cfu/legacy/*.c) $(wildcard $(VEXII_PATH)/cfu/legacy/*.S)
 	else
+		ifeq ($(filter 0 1 2,$(VPU_SCHEDULE)),)
+			$(error VPU_SCHEDULE must be 0, 1 or 2)
+		endif
+		CFLAGS += -DVPU_SCHEDULE=$(VPU_SCHEDULE)
 		RISCV_SOURCE += $(wildcard $(VEXII_PATH)/cfu/*.c) $(wildcard $(VEXII_PATH)/cfu/*.S)
 	endif
 	CFLAGS += -DMICO_ALIGN=$$(($(VLEN)/8)) -DVLEN=$(VLEN)
