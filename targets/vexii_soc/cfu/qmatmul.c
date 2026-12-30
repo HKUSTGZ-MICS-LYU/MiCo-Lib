@@ -16,6 +16,12 @@
 #error "VLEN must be at least 64 bits for VPU operations"
 #endif
 
+// VLEN is implicit in the hardware, not in the LOAD instruction. Keep the
+// actual kernel's setting visible to bare-metal loaders (also for stale .o).
+#define VPU_STR_(x) #x
+#define VPU_STR(x) VPU_STR_(x)
+__asm__(".globl __mico_cfu_vlen\n.equ __mico_cfu_vlen, " VPU_STR(VLEN));
+
 // Calculate step size and elements per vector operation based on VLEN and precision
 #define VPU_STEP_BYTES (VLEN / 8)  // Number of bytes per vector load
 #define VPU_ELEMS_Q8 (VLEN / 8)    // Elements per vector op for 8-bit
@@ -33,7 +39,7 @@
 } while(0)
 
 // Inline macro for fence.i instruction
-#define fence_i() __asm__ volatile("fence.i")
+#define fence_i() __asm__ volatile("fence.i" ::: "memory")
 
 // VPU Configuration macro - sets precision for the VPU operation
 // vpu_config(qa, qb) - qa: larger precision, qb: smaller precision
@@ -94,6 +100,17 @@
 })
 
 
+#include "q8_schedule.h"
+
+void MiCo_Q8_MatVecStrided(int32_t *out, const int8_t *q, const int8_t *keys,
+                          size_t rows, size_t dim, size_t stride_bytes) {
+    if (rows == 0) return;
+    cfu_enable();
+    fence_i();
+    vpu_config(8, 8);
+    q8_rows(out, q, keys, rows, dim, stride_bytes);
+}
+
 void MiCo_Q8_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){
     
     const size_t batch_size = x->shape[0];
@@ -104,6 +121,12 @@ void MiCo_Q8_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){
     fence_i();
     vpu_config(8, 8);
 
+#if VPU_SCHEDULE != 0
+    for (size_t i = 0; i < batch_size; ++i) {
+        q8_rows(O + i * out_features, x->data + i * in_features,
+                w->data, out_features, in_features, in_features);
+    }
+#else
     // VPU_ELEMS_Q8 = VLEN/8 (number of 8-bit elements per vector op)
     const size_t elems_per_iter = VPU_ELEMS_Q8;
     const size_t num_iters = in_features / elems_per_iter;
@@ -115,7 +138,10 @@ void MiCo_Q8_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){
             const int8_t *w_base = w->data + j * in_features;
             const int8_t *a_ptr = a_base;
             const int8_t *w_ptr = w_base;
-            for (size_t k = 0; k < num_iters; k++) {
+            // VpuCfu reads full TileLink beats. A tail on one row can also
+            // misalign the next row. Do not issue a misaligned 64-bit GET.
+            const int aligned = (((uintptr_t)a_ptr | (uintptr_t)w_ptr) & 7u) == 0;
+            for (size_t k = 0; k < (aligned ? num_iters : 0); k++) {
                 vpu_load_v0(a_ptr);
                 vpu_load_v1(w_ptr);
                 sum += vpu_vdot_v0_v1();
@@ -123,13 +149,14 @@ void MiCo_Q8_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){
                 w_ptr += VPU_STEP_BYTES;
             }
             // Handle remaining elements
-            for (size_t k = in_features - remain; k < in_features; k++) {
+            for (size_t k = aligned ? in_features - remain : 0; k < in_features; k++) {
                 sum += x->data[i * in_features + k] *
                        w->data[j * in_features + k];
             }
             O[i * out_features + j] = sum;
         }
     }
+#endif
 }
 
 void MiCo_Q4_MatMul(int32_t *O, const Tensor2D_Q8 *x, const Tensor2D_Q8 *w){
